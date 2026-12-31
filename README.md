@@ -18,9 +18,9 @@ When several agents work on the same repository, it gets hard to tell who is cha
 
 ### Windows
 
-Download [stakeout-setup.exe](https://github.com/jakubbbdev/stakeout/releases/latest/download/stakeout-setup.exe) and run it. It needs no administrator rights and adds "Open with stakeout" to the context menu of folders. The setup is not code-signed yet, so Windows may ask you to confirm that you want to run it.
+Download [stakeout.exe](https://github.com/jakubbbdev/stakeout/releases/latest/download/stakeout.exe) and run it. There is nothing to install. The file is not code-signed yet, so Windows may ask you to confirm that you want to run it.
 
-Or in PowerShell:
+To use `stakeout` as a command in any folder, install it with PowerShell instead:
 
 ```powershell
 irm https://raw.githubusercontent.com/jakubbbdev/stakeout/main/install.ps1 | iex
