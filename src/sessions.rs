@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::repo::{Repo, Worktree, changed_files};
+use crate::repo::{Repo, Worktree, changed_files, shell_path};
 
 /// Session logs can grow to hundreds of megabytes, so only the tail is read on startup.
 const BACKLOG: u64 = 2 * 1024 * 1024;
@@ -55,7 +55,7 @@ pub fn default_dirs() -> Vec<PathBuf> {
     }
     let mut dirs: Vec<PathBuf> = dirs
         .into_iter()
-        .filter_map(|dir| dir.join("projects").canonicalize().ok())
+        .filter_map(|dir| dunce::canonicalize(dir.join("projects")).ok())
         .collect();
     dirs.sort();
     dirs.dedup();
@@ -175,7 +175,7 @@ impl Tracker {
         let Some(id) = block["id"].as_str() else {
             return;
         };
-        let is_shell = block["name"] == "Bash";
+        let is_shell = block["name"] == "Bash" || block["name"] == "PowerShell";
         if is_shell {
             let command = block["input"]["command"].as_str().unwrap_or_default();
             let mut worktrees = self.repo.visited(command, cwd);
@@ -288,7 +288,10 @@ impl Tracker {
 fn discover(dir: &Path, window: Duration, depth: usize, tails: &mut HashMap<PathBuf, Tail>) {
     for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
         let path = entry.path();
-        let Ok(meta) = entry.metadata() else { continue };
+        // Windows keeps outdated metadata in directory entries of open files.
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
         if meta.is_dir() {
             if depth < 5 {
                 discover(&path, window, depth + 1, tails);
@@ -369,7 +372,7 @@ fn entered_dirs(command: &str, cwd: &Path) -> Vec<PathBuf> {
         .split([';', '|', '&', '\n'])
         .filter_map(|segment| segment.trim().strip_prefix("cd "))
         .map(|target| {
-            cwd = cwd.join(target.trim().trim_matches(['"', '\'']));
+            cwd = cwd.join(shell_path(target.trim().trim_matches(['"', '\''])));
             cwd.clone()
         })
         .collect()
@@ -398,7 +401,7 @@ fn shell_paths(command: &str, cwd: &Path) -> Vec<(PathBuf, Action)> {
         let program = words.first().copied().unwrap_or_default();
         if program == "cd" {
             if let Some(target) = words.get(1) {
-                cwd = cwd.join(target);
+                cwd = cwd.join(shell_path(target));
             }
             continue;
         }
@@ -406,7 +409,7 @@ fn shell_paths(command: &str, cwd: &Path) -> Vec<(PathBuf, Action)> {
             || (program == "sed" && words.iter().any(|word| word.starts_with("-i")));
         for (position, word) in words.iter().enumerate().skip(1) {
             let redirected = words[position - 1] == ">";
-            let path = cwd.join(word);
+            let path = cwd.join(shell_path(word));
             if word.is_empty() || word.starts_with('-') || word.contains(['>', '$', '*', '{']) {
                 continue;
             }

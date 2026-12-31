@@ -16,21 +16,27 @@ When several agents work on the same repository, it gets hard to tell who is cha
 
 ## Installation
 
-Linux and macOS, prebuilt binary:
+Windows, in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/jakubbbdev/stakeout/main/install.ps1 | iex
+```
+
+Linux and macOS:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jakubbbdev/stakeout/main/install.sh | sh
 ```
 
-This installs to `~/.local/bin`. Set `INSTALL_DIR` to change that.
+The installer picks the right binary for your system and verifies its checksum. It installs to `%LOCALAPPDATA%\Programs\stakeout` on Windows and to `~/.local/bin` elsewhere. Set `INSTALL_DIR` to change that, and run the same command again to update.
 
-With Cargo:
+With Cargo, on any system:
 
 ```sh
 cargo install --locked --git https://github.com/jakubbbdev/stakeout
 ```
 
-Binaries are also available on the [releases page](https://github.com/jakubbbdev/stakeout/releases). stakeout needs `git` and a terminal with true color support.
+Binaries are also available on the [releases page](https://github.com/jakubbbdev/stakeout/releases). stakeout needs `git` and a terminal with true color support, such as Windows Terminal, kitty, Ghostty or iTerm2.
 
 ## Usage
 
