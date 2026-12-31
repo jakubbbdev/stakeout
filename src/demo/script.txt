@@ -1,0 +1,32 @@
+0.6 feat/passkeys read src/auth/session.rs
+1.4 fix/upload-retry read src/storage/upload.rs
+2.0 feat/passkeys read src/auth/mod.rs
+2.6 web/editor read web/src/Editor.tsx
+3.2 feat/passkeys write src/auth/passkey.rs 0.35
+4.4 fix/upload-retry read src/config.rs
+5.2 feat/passkeys write src/auth/passkey.rs 0.7
+6.8 feat/passkeys write src/auth/passkey.rs 1
+7.4 web/editor write web/src/Editor.tsx 0.5
+8.8 fix/upload-retry write src/storage/upload.rs 0.4
+10.2 web/editor write web/src/Editor.tsx 1
+11.6 fix/upload-retry write src/storage/upload.rs 0.75
+13.0 fix/upload-retry write src/storage/upload.rs 1
+14.0 web/editor read web/src/theme.css
+14.6 feat/passkeys read src/config.rs
+15.6 feat/passkeys write src/auth/session.rs 0.5
+17.0 feat/passkeys write src/auth/session.rs 1
+18.2 web/editor write web/src/theme.css 0.6
+19.4 web/editor write web/src/theme.css 1
+20.4 fix/upload-retry write src/config.rs 0.5
+21.6 fix/upload-retry write src/config.rs 1
+24.0 feat/passkeys write src/config.rs 0.5
+25.4 feat/passkeys write src/config.rs 1
+27.0 web/editor read web/src/Editor.tsx
+29.0 fix/upload-retry read tests/upload.rs
+30.4 fix/upload-retry write tests/upload.rs 0.5
+32.0 fix/upload-retry write tests/upload.rs 1
+33.4 web/editor read web/src/useDraft.ts
+35.0 web/editor write web/src/useDraft.ts 0.5
+36.6 web/editor write web/src/useDraft.ts 1
+38.6 feat/passkeys read src/auth/passkey.rs
+41.0 feat/passkeys write src/auth/mod.rs 1

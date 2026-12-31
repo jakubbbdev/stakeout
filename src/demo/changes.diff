@@ -1,0 +1,269 @@
+=== src/auth/passkey.rs
+@@ -0,0 +1,38 @@
++use std::time::Duration;
++
++use webauthn_rs::prelude::*;
++
++use crate::config::Config;
++use crate::db::Database;
++
++const CHALLENGE_LIFETIME: Duration = Duration::from_secs(300);
++
++pub struct Passkeys {
++    webauthn: Webauthn,
++    database: Database,
++}
++
++impl Passkeys {
++    pub fn new(config: &Config, database: Database) -> Result<Self, WebauthnError> {
++        let webauthn = WebauthnBuilder::new(&config.domain, &config.origin)?
++            .rp_name("Tidepool")
++            .build()?;
++        Ok(Self { webauthn, database })
++    }
++
++    /// Starts a login and remembers the challenge until the browser responds.
++    pub async fn start_login(&self, user: UserId) -> Result<LoginChallenge, AuthError> {
++        let keys = self.database.passkeys(user).await?;
++        if keys.is_empty() {
++            return Err(AuthError::NoPasskey);
++        }
++
++        let (challenge, state) = self.webauthn.start_passkey_authentication(&keys)?;
++        self.database
++            .store_challenge(user, &state, CHALLENGE_LIFETIME)
++            .await?;
++        Ok(LoginChallenge { user, challenge })
++    }
++}
+=== src/auth/session.rs
+@@ -18,16 +18,24 @@ impl Session {
+     pub async fn create(user: UserId, database: &Database) -> Result<Self, AuthError> {
+         let token = Token::random();
+-        let expires = Utc::now() + Duration::days(30);
+-        database.insert_session(user, &token, expires).await?;
++        let session = Self {
++            user,
++            token,
++            method: LoginMethod::Password,
++            expires: Utc::now() + LIFETIME,
++        };
++        database.insert_session(&session).await?;
+ 
+-        Ok(Self { user, token, expires })
++        Ok(session)
+     }
+ 
++    pub fn with_method(mut self, method: LoginMethod) -> Self {
++        self.method = method;
++        self
++    }
++
+     pub fn is_expired(&self) -> bool {
+         self.expires <= Utc::now()
+     }
+ }
+=== src/auth/mod.rs
+@@ -1,8 +1,10 @@
+ mod error;
++mod passkey;
+ mod session;
+ mod token;
+ 
+ pub use error::AuthError;
+-pub use session::Session;
++pub use passkey::Passkeys;
++pub use session::{LoginMethod, Session};
+ pub use token::Token;
+=== src/storage/upload.rs
+@@ -31,18 +31,33 @@ impl Uploader {
+     pub async fn upload(&self, file: &LocalFile) -> Result<RemoteFile, UploadError> {
+         let parts = file.split(self.config.part_size);
+-        for part in parts {
+-            self.client.put_part(&file.key, part).await?;
++        for (number, part) in parts.enumerate() {
++            self.upload_part(&file.key, number, part).await?;
+         }
+ 
+         self.client.finish(&file.key).await
+     }
++
++    async fn upload_part(&self, key: &str, number: usize, part: Bytes) -> Result<(), UploadError> {
++        let mut delay = self.config.retry_delay;
++        for attempt in 1..=self.config.max_attempts {
++            match self.client.put_part(key, number, part.clone()).await {
++                Ok(()) => return Ok(()),
++                Err(error) if error.is_temporary() => {
++                    warn!(key, number, attempt, "upload failed, retrying in {delay:?}");
++                    sleep(delay).await;
++                    delay *= 2;
++                }
++                Err(error) => return Err(error.into()),
++            }
++        }
++        Err(UploadError::TooManyAttempts { number })
++    }
+ }
+ 
+ fn checksum(bytes: &[u8]) -> String {
+     blake3::hash(bytes).to_hex().to_string()
+ }
+=== src/config.rs fix/upload-retry
+@@ -6,14 +6,18 @@ use serde::Deserialize;
+ #[derive(Clone, Debug, Deserialize)]
+ #[serde(default)]
+ pub struct Config {
+     pub port: u16,
+     pub database_url: String,
+     pub part_size: usize,
++    pub max_attempts: u32,
++    #[serde(with = "humantime_serde")]
++    pub retry_delay: Duration,
+ }
+ 
+ impl Default for Config {
+     fn default() -> Self {
+         Self {
+             port: 8080,
+             database_url: "postgres://localhost/tidepool".into(),
+-            part_size: 5 * MEGABYTE,
++            part_size: 8 * MEGABYTE,
++            max_attempts: 5,
++            retry_delay: Duration::from_millis(250),
+         }
+     }
+ }
+=== src/config.rs feat/passkeys
+@@ -6,14 +6,18 @@ use serde::Deserialize;
+ #[derive(Clone, Debug, Deserialize)]
+ #[serde(default)]
+ pub struct Config {
+     pub port: u16,
++    pub domain: String,
++    pub origin: Url,
+     pub database_url: String,
+     pub part_size: usize,
+ }
+ 
+ impl Default for Config {
+     fn default() -> Self {
+         Self {
+             port: 8080,
++            domain: "localhost".into(),
++            origin: Url::parse("http://localhost:8080").unwrap(),
+             database_url: "postgres://localhost/tidepool".into(),
+             part_size: 5 * MEGABYTE,
+         }
+     }
+ }
+=== tests/upload.rs
+@@ -1,9 +1,28 @@
+ use tidepool::storage::{Uploader, UploadError};
+ 
+ mod support;
+ 
++#[tokio::test]
++async fn retries_temporary_failures() {
++    let server = support::flaky_server(2).await;
++    let uploader = Uploader::new(server.config());
++
++    uploader.upload(&support::file("notes.md")).await.unwrap();
++
++    assert_eq!(server.requests(), 3);
++}
++
++#[tokio::test]
++async fn gives_up_after_the_last_attempt() {
++    let server = support::flaky_server(usize::MAX).await;
++    let uploader = Uploader::new(server.config());
++
++    let error = uploader.upload(&support::file("notes.md")).await.unwrap_err();
++    assert!(matches!(error, UploadError::TooManyAttempts { number: 0 }));
++}
++
+ #[tokio::test]
+ async fn splits_large_files() {
+     let server = support::server().await;
+=== web/src/Editor.tsx
+@@ -1,24 +1,34 @@
+-import { useState } from "react";
++import { useDeferredValue } from "react";
+ import { Preview } from "./Preview";
+ import { Toolbar } from "./Toolbar";
++import { useDraft } from "./useDraft";
+ 
+ interface EditorProps {
+   noteId: string;
+   initialText: string;
+ }
+ 
+ export function Editor({ noteId, initialText }: EditorProps) {
+-  const [text, setText] = useState(initialText);
++  const { text, setText, status } = useDraft(noteId, initialText);
++  const previewText = useDeferredValue(text);
+ 
+   return (
+     <section className="editor">
+-      <Toolbar noteId={noteId} />
+-      <textarea value={text} onChange={(event) => setText(event.target.value)} />
+-      <Preview text={text} />
++      <Toolbar noteId={noteId} status={status} />
++      <textarea
++        aria-label="Note"
++        spellCheck
++        value={text}
++        onChange={(event) => setText(event.target.value)}
++      />
++      <Preview text={previewText} />
+     </section>
+   );
+ }
+=== web/src/useDraft.ts
+@@ -1,12 +1,24 @@
+-import { useState } from "react";
++import { useEffect, useState } from "react";
++import { saveNote } from "./api";
++
++type Status = "saved" | "saving" | "offline";
+ 
+ export function useDraft(noteId: string, initialText: string) {
+   const [text, setText] = useState(initialText);
++  const [status, setStatus] = useState<Status>("saved");
++
++  useEffect(() => {
++    if (text === initialText) return;
++    setStatus("saving");
++    const timer = setTimeout(async () => {
++      const saved = await saveNote(noteId, text);
++      setStatus(saved ? "saved" : "offline");
++    }, 600);
++    return () => clearTimeout(timer);
++  }, [noteId, text, initialText]);
+ 
+-  return { text, setText };
++  return { text, setText, status };
+ }
+=== web/src/theme.css
+@@ -1,18 +1,26 @@
+ :root {
+-  --surface: #ffffff;
+-  --text: #222222;
+-  --accent: #0a7d6c;
++  color-scheme: light dark;
++  --surface: light-dark(#fbfaf7, #14171c);
++  --text: light-dark(#23262b, #dfe3ea);
++  --accent: light-dark(#0a7d6c, #6fd6c3);
+ }
+ 
+ .editor {
+   display: grid;
+   grid-template-columns: 1fr 1fr;
+-  gap: 16px;
++  gap: clamp(1rem, 3vw, 2.5rem);
+ }
++
++@media (max-width: 48rem) {
++  .editor {
++    grid-template-columns: 1fr;
++  }
++}
