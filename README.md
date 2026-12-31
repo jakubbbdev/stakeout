@@ -16,21 +16,25 @@ When several agents work on the same repository, it gets hard to tell who is cha
 
 ## Installation
 
-Windows, in PowerShell:
+### Windows
+
+Download [stakeout-setup.exe](https://github.com/jakubbbdev/stakeout/releases/latest/download/stakeout-setup.exe) and run it. It needs no administrator rights and adds "Open with stakeout" to the context menu of folders. The setup is not code-signed yet, so Windows may ask you to confirm that you want to run it.
+
+Or in PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/jakubbbdev/stakeout/main/install.ps1 | iex
 ```
 
-Linux and macOS:
+### Linux and macOS
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jakubbbdev/stakeout/main/install.sh | sh
 ```
 
-The installer picks the right binary for your system and verifies its checksum. It installs to `%LOCALAPPDATA%\Programs\stakeout` on Windows and to `~/.local/bin` elsewhere. Set `INSTALL_DIR` to change that, and run the same command again to update.
+Both scripts pick the right binary for your system and verify its checksum. They install to `%LOCALAPPDATA%\Programs\stakeout` on Windows and to `~/.local/bin` elsewhere. Set `INSTALL_DIR` to change that, and run the same command again to update.
 
-With Cargo, on any system:
+### Cargo
 
 ```sh
 cargo install --locked --git https://github.com/jakubbbdev/stakeout

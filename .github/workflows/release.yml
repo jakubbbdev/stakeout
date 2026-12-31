@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,36 +21,57 @@ jobs:
           - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
           - { os: macos-latest, target: x86_64-apple-darwin }
           - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: windows-latest, target: x86_64-pc-windows-msvc, flags: -Ctarget-feature=+crt-static }
-          - { os: windows-latest, target: aarch64-pc-windows-msvc, flags: -Ctarget-feature=+crt-static }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
       - run: cargo build --release --locked --target ${{ matrix.target }}
-        env:
-          RUSTFLAGS: ${{ matrix.flags }}
       - name: Package
         run: |
           name="stakeout-${{ matrix.target }}"
           mkdir package
           cp README.md LICENSE package
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp "target/${{ matrix.target }}/release/stakeout.exe" package
-            (cd package && 7z a "../$name.zip" . > /dev/null)
-            sha256sum --text "$name.zip" > "$name.zip.sha256"
-          else
-            cp "target/${{ matrix.target }}/release/stakeout" package
-            tar -czf "$name.tar.gz" -C package README.md LICENSE stakeout
-            shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
-          fi
+          cp "target/${{ matrix.target }}/release/stakeout" package
+          tar -czf "$name.tar.gz" -C package README.md LICENSE stakeout
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
           path: stakeout-*
 
+  windows:
+    runs-on: windows-latest
+    env:
+      RUSTFLAGS: -Ctarget-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc,aarch64-pc-windows-msvc && rustup default stable
+      - name: Build and package
+        run: |
+          for target in x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
+            cargo build --release --locked --target "$target"
+            7z a "stakeout-$target.zip" README.md LICENSE "./target/$target/release/stakeout.exe" > /dev/null
+            sha256sum --text "stakeout-$target.zip" > "stakeout-$target.zip.sha256"
+          done
+      - name: Build setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y | Out-Null
+          $version = (Select-String '^version = "(.+)"' Cargo.toml).Matches[0].Groups[1].Value
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          & $iscc.FullName /Qp "/DVersion=$version" installer\stakeout.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Test setup
+        shell: powershell
+        run: .\installer\test.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: stakeout-*
+
   publish:
-    needs: build
+    if: github.ref_type == 'tag'
+    needs: [build, windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

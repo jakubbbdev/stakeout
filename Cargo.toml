@@ -1,6 +1,6 @@
 [package]
 name = "stakeout"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Watch your coding agents work: live diffs, activity and conflicts in the terminal"
@@ -8,7 +8,7 @@ license = "MIT"
 repository = "https://github.com/jakubbbdev/stakeout"
 keywords = ["tui", "git", "agents", "diff", "terminal"]
 categories = ["command-line-utilities", "development-tools"]
-exclude = ["/assets", "/.github"]
+exclude = ["/assets", "/installer", "/.github"]
 
 [dependencies]
 anyhow = "1"
